@@ -1,3 +1,9 @@
+## V1.0.12 (2026-12-02)
+- Correct Step 2 Power LED instruction from BLUE solid to GREEN solid.
+- Update LED Functional expected criteria in normal and early-failure test records to Power green solid at O5.
+- Keep LED Step 1 Power green ON, Phone LED blinking, PON green solid, FXS, and all other functional rules unchanged.
+- No device-write action added.
+
 # Changelog
 
 ## V1.0.9

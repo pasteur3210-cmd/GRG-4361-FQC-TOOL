@@ -19,7 +19,7 @@ from credential_store import get_password, set_password
 from tkinter import simpledialog
 from production_data import import_and_activate, active_production, range_values, to_txt
 
-APP='GRG-4361 FQC Test Tool V1.0.11'
+APP='GRG-4361 FQC Test Tool V1.0.12'
 
 def application_directory():
     """Return EXE folder in frozen mode, project folder for source execution."""
@@ -46,7 +46,7 @@ def save_record(directory,overall,rows,details,sn="",operator="",scans=None):
         f.write(f'{now} Overall: {overall}\n')
         for row in rows: f.write(f"{row['item']} | {row['expected']} | {row['actual']} | {row['result']}\n")
     wb=Workbook(); ws=wb.active; ws.title='FQC Result'
-    ws.append(['GRG-4361 FQC Test Tool V1.0.11',now,overall]);ws.append(['Test Item','Expected','Actual','Result'])
+    ws.append(['GRG-4361 FQC Test Tool V1.0.12',now,overall]);ws.append(['Test Item','Expected','Actual','Result'])
     for row in rows:ws.append([row[k] for k in ('item','expected','actual','result')])
     ws.freeze_panes='A3';ws.auto_filter.ref=f'A2:D{ws.max_row}'
     for col,width in {'A':31,'B':44,'C':41,'D':17}.items():ws.column_dimensions[col].width=width
@@ -276,7 +276,7 @@ class App:
                 '1. Pick up telephone handset: Phone LED green blinking.\n'
                 '2. Connect fiber to the OLT. Wait for PON registration.\n'
                 '3. When registered (O5), PON LED must be green solid.\n'
-                '4. Power LED must be BLUE solid.\n\n'
+                '4. Power LED must be GREEN solid.\n\n'
                 'Inspect both LEDs. The software will independently check O5.')
             if functional=='CANCEL':return
         self.btn.configure(state='disabled');self.status.set('TESTING...' if initial=='PASS' and functional=='PASS' else 'LED FAIL')
@@ -298,7 +298,7 @@ class App:
             logger.info('START router=%s mode=READ_ONLY LED_INITIAL=%s LED_FUNCTIONAL=%s',host,initial,functional)
             if initial!='PASS' or functional!='PASS':
                 rows=[{'item':'LED Initial','expected':'Initial LED visual check','actual':initial,'result':initial},
-                      {'item':'LED Functional','expected':'Phone green blink / PON green solid / Power blue solid at O5','actual':functional,
+                      {'item':'LED Functional','expected':'Phone green blink / PON green solid / Power green solid at O5','actual':functional,
                        'result':functional if functional=='FAIL' else 'INFO'},
                       {'item':'FXS','expected':'Phone LED green blinking (off-hook)','actual':'Operator: '+str(phone_led or 'NOT TESTED'),'result':'FAIL' if phone_led=='FAIL' else 'SKIP'}]
                 overall='FAIL';details={'label_scans':scans,'led_initial':initial,'led_functional':functional}

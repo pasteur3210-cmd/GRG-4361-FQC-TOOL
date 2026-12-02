@@ -5,7 +5,7 @@ import time
 from bs4 import BeautifulSoup
 from router_oqc.client import RouterClient, RouterError
 
-VERSION = 'V1.0.11'
+VERSION = 'V1.0.12'
 TX_MIN_DBM = 6.8
 TX_MAX_DBM = 7.2
 WAN_GOLDEN = {
@@ -60,7 +60,7 @@ def assess(device,gpon,pon,scans=None,expected_firmware='',led_initial='PASS',le
     scans=scans or {};rows=[]
     def add(name,expected,actual,result):rows.append({'item':name,'expected':expected,'actual':actual,'result':result})
     add('LED Initial','Visual LED inspection','Operator: '+led_initial,led_initial)
-    add('LED Functional','Phone green blink / PON green solid / Power blue solid at O5','Operator: '+led_functional,led_functional)
+    add('LED Functional','Phone green blink / PON green solid / Power green solid at O5','Operator: '+led_functional,led_functional)
     fxs_result = phone_led if phone_led in ('PASS','FAIL') else ('PASS' if led_functional=='PASS' else 'NOT TESTED')
     add('FXS','Phone LED green blinking (off-hook); visual check', 'Operator: '+fxs_result, fxs_result if fxs_result in ('PASS','FAIL') else 'SKIP')
     add('Model','GRG-4361',device['model'],'PASS' if device['model']=='GRG-4361' else 'FAIL')
