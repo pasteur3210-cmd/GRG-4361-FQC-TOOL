@@ -18,8 +18,9 @@ from range_check import CONFIG_NAME, load_range, validate_config, check_duplicat
 from credential_store import get_password, set_password
 from tkinter import simpledialog
 from production_data import import_and_activate, active_production, range_values, to_txt
+from gui_diagnostics import GuiDiagnostics
 
-APP='GRG-4361 FQC Test Tool V1.0.12'
+APP='GRG-4361 FQC Test Tool V1.0.13'
 
 def application_directory():
     """Return EXE folder in frozen mode, project folder for source execution."""
@@ -46,7 +47,7 @@ def save_record(directory,overall,rows,details,sn="",operator="",scans=None):
         f.write(f'{now} Overall: {overall}\n')
         for row in rows: f.write(f"{row['item']} | {row['expected']} | {row['actual']} | {row['result']}\n")
     wb=Workbook(); ws=wb.active; ws.title='FQC Result'
-    ws.append(['GRG-4361 FQC Test Tool V1.0.12',now,overall]);ws.append(['Test Item','Expected','Actual','Result'])
+    ws.append(['GRG-4361 FQC Test Tool V1.0.13',now,overall]);ws.append(['Test Item','Expected','Actual','Result'])
     for row in rows:ws.append([row[k] for k in ('item','expected','actual','result')])
     ws.freeze_panes='A3';ws.auto_filter.ref=f'A2:D{ws.max_row}'
     for col,width in {'A':31,'B':44,'C':41,'D':17}.items():ws.column_dimensions[col].width=width
@@ -64,6 +65,11 @@ def save_record(directory,overall,rows,details,sn="",operator="",scans=None):
 class App:
     def __init__(self,root):
         self.root=root;root.title(APP);root.geometry('1240x810');root.minsize(840,540)
+        self.gui_log = GuiDiagnostics(ROOT / 'GUI_Diagnostics')
+        self.gui_log.start()
+        self.range_dialog = None
+        self.root.report_callback_exception = self._gui_exception
+        self.root.protocol('WM_DELETE_WINDOW', self._close_application)
         self.q=queue.Queue();self.host=tk.StringVar(value='192.168.1.1');self.user=tk.StringVar(value='root')
         self.sn=tk.StringVar();self.label_mac=tk.StringVar();self.label_gpon=tk.StringVar();self.fw=tk.StringVar();self.operator=tk.StringVar();self.status=tk.StringVar(value='READY FOR SCAN')
         top=ttk.Frame(root,padding=12);top.pack(fill='x')
@@ -129,6 +135,22 @@ class App:
         self.refresh_production_label()
         ttk.Label(root,text='Read-only: no reset, write, or OLT operations',padding=(12,4)).pack(anchor='w')
         root.after(100,self.poll)
+        root.after(1000,self._gui_heartbeat)
+
+    def _gui_exception(self, exc_type, exc_value, traceback_obj):
+        self.gui_log.logger.error('GUI_CALLBACK_EXCEPTION', exc_info=(exc_type,exc_value,traceback_obj))
+        try:messagebox.showerror('GUI Error', 'Unexpected GUI error. See Records\\GUI_Diagnostics.')
+        except Exception:self.gui_log.logger.exception('GUI_ERROR_DIALOG_FAILED')
+
+    def _gui_heartbeat(self):
+        self.gui_log.pulse()
+        self.root.after(1000,self._gui_heartbeat)
+
+    def _close_application(self):
+        self.gui_log.log('MAIN_WINDOW_CLOSE')
+        self.gui_log.shutdown()
+        self.root.destroy()
+
     def open_folder(self, path):
         path=Path(path)
         if not path.exists():
@@ -164,25 +186,72 @@ class App:
         except Exception as exc:messagebox.showerror('Credential Error',str(exc))
 
     def range_settings(self):
-        current=None
+        """Non-modal, independently task-switchable settings window.
+
+        Do not use transient/grab_set here: in Windows 11 the owner window can
+        reappear without the grabbed child, leaving an apparently locked UI.
+        """
+        if self.range_dialog is not None:
+            try:
+                if self.range_dialog.winfo_exists():
+                    self.gui_log.log('RANGE_WINDOW_REOPEN',geometry=self.range_dialog.geometry())
+                    self.range_dialog.deiconify()
+                    self.range_dialog.lift()
+                    self.range_dialog.focus_set()
+                    return
+            except tk.TclError:
+                self.range_dialog = None
         try:current=load_range(ROOT/CONFIG_NAME)
-        except Exception as exc:messagebox.showerror('Range Error',str(exc));return
-        dialog=tk.Toplevel(self.root);dialog.title('Production Range Settings');dialog.transient(self.root);dialog.grab_set()
+        except Exception as exc:messagebox.showerror('Range Error',str(exc),parent=self.root);return
+        dialog=tk.Toplevel(self.root)
+        self.range_dialog=dialog
+        dialog.title('Production Range Settings')
+        dialog.resizable(False,False)
+        # A standalone Toplevel intentionally has no transient parent / grab.
+        # It remains independently available to the Windows task switcher.
+        dialog.geometry(f'+{max(0,self.root.winfo_rootx()+75)}+{max(0,self.root.winfo_rooty()+65)}')
+        self.gui_log.log('RANGE_WINDOW_OPEN',geometry=dialog.geometry(),modal=False)
+        def event_log(event_name):
+            def capture(event):
+                if event.widget is dialog:
+                    try:self.gui_log.log(event_name,geometry=dialog.geometry(),state=dialog.state())
+                    except tk.TclError:pass
+            return capture
+        for event_name,tk_event in [('RANGE_FOCUS_IN','<FocusIn>'),('RANGE_FOCUS_OUT','<FocusOut>'),
+                                    ('RANGE_MAP','<Map>'),('RANGE_UNMAP','<Unmap>')]:
+            dialog.bind(tk_event,event_log(event_name),add='+')
         values={};fields=[('sn_start','SN Start'),('sn_end','SN End'),('mac_start','MAC Start'),('mac_end','MAC End'),('mac_quantity','MACs per DUT')]
+        first_entry=None
         for i,(key,label) in enumerate(fields):
             ttk.Label(dialog,text=label).grid(row=i,column=0,padx=12,pady=7,sticky='w')
             var=tk.StringVar(value=str((current or {}).get(key,'4' if key=='mac_quantity' else '')))
-            ttk.Entry(dialog,textvariable=var,width=37).grid(row=i,column=1,padx=12,pady=7)
+            entry=ttk.Entry(dialog,textvariable=var,width=37)
+            entry.grid(row=i,column=1,padx=12,pady=7)
+            if first_entry is None:first_entry=entry
             values[key]=var
+        def close(reason):
+            self.gui_log.log('RANGE_WINDOW_CLOSE',reason=reason)
+            if self.range_dialog is dialog:self.range_dialog=None
+            dialog.destroy()
         def save():
-            import json
             data={k:v.get().strip() for k,v in values.items()}
             try:
                 validate_config(data);ROOT.mkdir(parents=True,exist_ok=True)
                 (ROOT/CONFIG_NAME).write_text(json.dumps(data,indent=2),encoding='utf-8')
-            except Exception as exc:messagebox.showerror('Range Error',str(exc));return
-            dialog.destroy();messagebox.showinfo('Range','Approved ranges saved. Verify allocation step with factory before release.')
-        ttk.Button(dialog,text='Save Settings',command=save).grid(row=len(fields),column=0,columnspan=2,pady=12)
+            except Exception as exc:
+                self.gui_log.log('RANGE_SAVE_ERROR',error=type(exc).__name__)
+                messagebox.showerror('Range Error',str(exc),parent=dialog)
+                return
+            self.gui_log.log('RANGE_SAVE_SUCCESS')
+            close('save')
+            messagebox.showinfo('Range','Approved ranges saved. Verify allocation step with factory before release.',parent=self.root)
+        buttons=ttk.Frame(dialog)
+        buttons.grid(row=len(fields),column=0,columnspan=2,pady=12)
+        ttk.Button(buttons,text='Save Settings',command=save).pack(side='left',padx=7)
+        ttk.Button(buttons,text='Cancel',command=lambda:close('cancel')).pack(side='left',padx=7)
+        dialog.protocol('WM_DELETE_WINDOW',lambda:close('window_x'))
+        dialog.bind('<Escape>',lambda _event:close('escape'))
+        if first_entry is not None:dialog.after_idle(first_entry.focus_set)
 
     def refresh_production_label(self):
         if self.production_info:
@@ -226,7 +295,10 @@ class App:
     def led_confirm(self,title,instructions):
         """Blocking operator decision; focus PASS but never default to PASS silently."""
         dialog=tk.Toplevel(self.root);dialog.title(title);dialog.transient(self.root)
-        dialog.grab_set();dialog.resizable(False,False)
+        dialog.resizable(False,False)
+        self.gui_log.log('LED_DIALOG_OPEN',title=title)
+        dialog.grab_set()
+        self.gui_log.log('LED_DIALOG_GRAB_ACQUIRED',title=title)
         result={'value':None}
         ttk.Label(dialog,text=title,font=('Arial',15,'bold'),padding=15).pack()
         ttk.Label(dialog,text=instructions,justify='left',padding=12,font=('Arial',11)).pack()
@@ -240,15 +312,26 @@ class App:
         buttons=ttk.Frame(dialog,padding=12);buttons.pack()
         def choose(value):
             if phone_choice is not None:self.phone_led_result=phone_choice.get() if value=='PASS' else ('FAIL' if value=='FAIL' and phone_choice.get()=='FAIL' else 'NOT TESTED')
-            result['value']=value;dialog.destroy()
+            result['value']=value
+            self.gui_log.log('LED_DIALOG_CLOSE',title=title,decision=value)
+            try:dialog.grab_release()
+            except tk.TclError:pass
+            dialog.destroy()
         good=ttk.Button(buttons,text='PASS',command=lambda:choose('PASS'),width=17)
         good.pack(side='left',padx=12)
         ttk.Button(buttons,text='FAIL',command=lambda:choose('FAIL'),width=17).pack(side='left',padx=12)
         good.focus_set();dialog.bind('<Return>',lambda _event:choose('PASS'))
         dialog.protocol('WM_DELETE_WINDOW',lambda:choose('CANCEL'))
-        self.root.wait_window(dialog)
+        try:self.root.wait_window(dialog)
+        finally:
+            self.gui_log.log('LED_DIALOG_WAIT_FINISHED',title=title)
         return result['value']
     def start(self):
+        if self.range_dialog is not None and self.range_dialog.winfo_exists():
+            self.gui_log.log('START_BLOCKED_RANGE_DIALOG_OPEN')
+            messagebox.showwarning('Production Settings Open', 'Save or cancel Production Range Settings before starting a test.',parent=self.range_dialog)
+            self.range_dialog.lift()
+            return
         if self.production_info:
             d=self.production_info['settings']['DEVICE']
             if self.host.get().strip()!=d['ROUTER_IP'] or self.fw.get().strip()!=d['APPROVED_FW']:

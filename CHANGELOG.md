@@ -1,3 +1,10 @@
+## V1.0.13 (2026-12-03)
+- Production Range Settings no longer uses owner-transient / modal grab; supports switching to other applications.
+- Reopen existing settings dialog, explicit cancel/ESC/X, correct cleanup, prevent starting inspection with unsaved settings dialog.
+- Added daily GUI_Diagnostics logs, Tk callback exception recording, focus/map/close events, and heartbeat watchdog (without Tk calls from worker thread).
+- Existing optical, label, LED, FXS, LAN and production report logic retained.
+- Validation: 57 pytest cases in Linux virtual display; Win11 interactive verification pending.
+
 ## V1.0.12 (2026-12-02)
 - Correct Step 2 Power LED instruction from BLUE solid to GREEN solid.
 - Update LED Functional expected criteria in normal and early-failure test records to Power green solid at O5.
